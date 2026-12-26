@@ -28,6 +28,7 @@ xcrun --sdk iphoneos clang \
   -o "$OUT_DYLIB" \
   "$SRC_FILE"
 
+python3 "$ROOT_DIR/scripts/verify_scroll_fix.py" "$SRC_FILE"
 codesign --force --sign - "$OUT_DYLIB"
 python3 "$ROOT_DIR/scripts/verify_macho.py" "$OUT_DYLIB"
 

@@ -6,6 +6,7 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <dlfcn.h>
+#import <math.h>
 
 #define LCQS_VERSION @"1.1.0"
 
@@ -851,7 +852,10 @@ static void LCLaunchSwitcherItem(LCGuestSwitcherAppItem *item, void (^onWillLeav
 - (void)applyLoadedIconImage:(UIImage *)icon;
 @end
 
-@implementation LCGuestSwitcherAppCell
+@implementation LCGuestSwitcherAppCell {
+    CGPoint _touchDownPoint;
+    BOOL _didDragCancel;
+}
 
 - (instancetype)initWithItem:(LCGuestSwitcherAppItem *)item icon:(nullable UIImage *)icon {
     self = [super initWithFrame:CGRectZero];
@@ -949,6 +953,57 @@ static void LCLaunchSwitcherItem(LCGuestSwitcherAppItem *item, void (^onWillLeav
     }];
 }
 
+// A UIControl inside a UIScrollView can keep tracking touches after scrolling
+// begins, so lifting a finger over a different icon fires TouchUpInside and
+// switches apps by accident. Cancel tracking as soon as the finger moves far
+// enough to be a drag instead of a tap.
+- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(nullable UIEvent *)event {
+    _touchDownPoint = [touch locationInView:self];
+    _didDragCancel = NO;
+    return [super beginTrackingWithTouch:touch withEvent:event];
+}
+
+- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(nullable UIEvent *)event {
+    if (!_didDragCancel) {
+        CGPoint p = [touch locationInView:self];
+        CGFloat dx = p.x - _touchDownPoint.x;
+        CGFloat dy = p.y - _touchDownPoint.y;
+        if (fabs(dx) > 8.0 || fabs(dy) > 8.0) {
+            _didDragCancel = YES;
+            self.highlighted = NO;
+            return NO;
+        }
+    }
+    return [super continueTrackingWithTouch:touch withEvent:event];
+}
+
+- (void)endTrackingWithTouch:(nullable UITouch *)touch withEvent:(nullable UIEvent *)event {
+    if (!_didDragCancel) {
+        [super endTrackingWithTouch:touch withEvent:event];
+    }
+    _didDragCancel = NO;
+}
+
+- (void)cancelTrackingWithEvent:(nullable UIEvent *)event {
+    _didDragCancel = NO;
+    [super cancelTrackingWithEvent:event];
+}
+
+@end
+
+// UIScrollView.touchesShouldCancelInContentView: defaults to NO for UIControl
+// subclasses. Allow cancellation so scrolling reliably wins over cell taps.
+@interface LCPanelScrollView : UIScrollView
+@end
+
+@implementation LCPanelScrollView
+- (BOOL)touchesShouldCancelInContentView:(UIView *)view {
+    if ([view isKindOfClass:[LCGuestSwitcherAppCell class]] ||
+        [view isKindOfClass:[UIControl class]]) {
+        return YES;
+    }
+    return [super touchesShouldCancelInContentView:view];
+}
 @end
 
 @interface LCGuestSwitcherViewController : UIViewController
@@ -1222,11 +1277,11 @@ static void LCLaunchSwitcherItem(LCGuestSwitcherAppItem *item, void (^onWillLeav
     bodyContainer.translatesAutoresizingMaskIntoConstraints = NO;
     [content addSubview:bodyContainer];
 
-    UIScrollView *scroll = [[UIScrollView alloc] init];
+    LCPanelScrollView *scroll = [[LCPanelScrollView alloc] init];
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     scroll.showsVerticalScrollIndicator = YES;
     scroll.alwaysBounceVertical = NO;
-    scroll.delaysContentTouches = NO;
+    scroll.delaysContentTouches = YES;
     scroll.canCancelContentTouches = YES;
     [bodyContainer addSubview:scroll];
     self.appsScrollView = scroll;
@@ -1239,11 +1294,11 @@ static void LCLaunchSwitcherItem(LCGuestSwitcherAppItem *item, void (^onWillLeav
     [scroll addSubview:gridStack];
     self.appsGridStack = gridStack;
 
-    UIScrollView *settingsScroll = [[UIScrollView alloc] init];
+    LCPanelScrollView *settingsScroll = [[LCPanelScrollView alloc] init];
     settingsScroll.translatesAutoresizingMaskIntoConstraints = NO;
     settingsScroll.showsVerticalScrollIndicator = YES;
     settingsScroll.alwaysBounceVertical = NO;
-    settingsScroll.delaysContentTouches = NO;
+    settingsScroll.delaysContentTouches = YES;
     settingsScroll.canCancelContentTouches = YES;
     settingsScroll.hidden = YES;
     [bodyContainer addSubview:settingsScroll];
